@@ -1,0 +1,514 @@
+{
+  "entities": {
+    "Ghat": {
+      "title": "Accessible Ghat",
+      "description": "Accessible Ghat configuration, approved safe capacity ceilings, facilities inventory, and emergency details.",
+      "type": "object",
+      "properties": {
+        "ghatId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "teluguName": { "type": "string", "maxLength": 160 },
+        "hindiName": { "type": "string", "maxLength": 160 },
+        "zoneId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "zoneName": { "type": "string", "maxLength": 120 },
+        "locationCity": { "type": "string", "maxLength": 100 },
+        "reportingLocation": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["Open", "Busy", "Restricted", "Closed", "Safety Alert"] },
+        "bookingsSuspended": { "type": "boolean" },
+        "suspensionReason": { "type": "string", "maxLength": 300 },
+        "approvedMaxCapacityPerWindow": { "type": "number" },
+        "advanceQuotaPerWindow": { "type": "number" },
+        "walkInQuotaPerWindow": { "type": "number" },
+        "wheelchairPoolSize": { "type": "number" },
+        "volunteerPoolSize": { "type": "number" },
+        "facilities": { "type": "object" },
+        "emergencyInfo": { "type": "object" },
+        "isSampleData": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "ghatId", "name", "zoneId", "zoneName", "reportingLocation", "status",
+        "bookingsSuspended", "approvedMaxCapacityPerWindow", "advanceQuotaPerWindow",
+        "walkInQuotaPerWindow", "wheelchairPoolSize", "volunteerPoolSize", "updatedAt"
+      ]
+    },
+    "SafetyAdvisory": {
+      "title": "Water & Crowd Safety Advisory",
+      "description": "Authorised river water-level, current, crowd, and bathing safety notices per Ghat.",
+      "type": "object",
+      "properties": {
+        "advisoryId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ghatId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ghatName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["Open", "Busy", "Restricted", "Closed", "Safety Alert"] },
+        "waterLevelAdvisory": { "type": "string", "maxLength": 400 },
+        "riverCurrentWarning": { "type": "string", "maxLength": 400 },
+        "restrictedBathingAreas": { "type": "string", "maxLength": 400 },
+        "crowdStatus": { "type": "string", "maxLength": 200 },
+        "sourceAuthority": { "type": "string", "maxLength": 200 },
+        "isSampleData": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "advisoryId", "ghatId", "ghatName", "status", "waterLevelAdvisory",
+        "riverCurrentWarning", "restrictedBathingAreas", "crowdStatus",
+        "sourceAuthority", "isSampleData", "updatedAt"
+      ]
+    },
+    "EventSettings": {
+      "title": "Event Settings & Authorised Helpline",
+      "description": "Godavari Pushkaralu 2027 event dates, sessions, 30-minute reporting windows, grace periods, offline limits, and authorised helpline.",
+      "type": "object",
+      "properties": {
+        "settingId": { "type": "string", "maxLength": 64 },
+        "eventName": { "type": "string", "maxLength": 160 },
+        "startDate": { "type": "string", "maxLength": 20 },
+        "endDate": { "type": "string", "maxLength": 20 },
+        "morningWindows": { "type": "array" },
+        "afternoonWindows": { "type": "array" },
+        "gracePeriodMinutes": { "type": "number" },
+        "offlineStationQuotaLimit": { "type": "number" },
+        "helplineNumber": { "type": "string", "maxLength": 32 },
+        "helplineVerified": { "type": "boolean" },
+        "helplineAuthorityNote": { "type": "string", "maxLength": 240 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["settingId", "eventName", "startDate", "endDate", "morningWindows", "afternoonWindows", "gracePeriodMinutes", "offlineStationQuotaLimit", "updatedAt"]
+    },
+    "SlotCapacity": {
+      "title": "Slot Capacity Ledger",
+      "description": "Transactional capacity and resource ledger for a single Ghat + Date + Session + 30-minute reporting window. advanceUsed/walkInUsed count pilgrim units; wheelchairReserved/volunteerReserved count per booking.",
+      "type": "object",
+      "properties": {
+        "slotKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ghatId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visitDate": { "type": "string", "maxLength": 20 },
+        "session": { "type": "string", "enum": ["morning", "afternoon"] },
+        "windowIndex": { "type": "number" },
+        "arrivalWindow": { "type": "string", "maxLength": 40 },
+        "approvedMaxCapacity": { "type": "number" },
+        "advanceQuota": { "type": "number" },
+        "advanceUsed": { "type": "number" },
+        "walkInQuota": { "type": "number" },
+        "walkInUsed": { "type": "number" },
+        "wheelchairPool": { "type": "number" },
+        "wheelchairReserved": { "type": "number" },
+        "volunteerPool": { "type": "number" },
+        "volunteerReserved": { "type": "number" },
+        "suspended": { "type": "boolean" },
+        "lastBookingId": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "slotKey", "ghatId", "visitDate", "session", "windowIndex", "arrivalWindow",
+        "approvedMaxCapacity", "advanceQuota", "advanceUsed", "walkInQuota", "walkInUsed",
+        "wheelchairPool", "wheelchairReserved", "volunteerPool", "volunteerReserved",
+        "suspended", "updatedAt"
+      ]
+    },
+    "Booking": {
+      "title": "Pilgrim Assistance Booking",
+      "description": "Central auto-allocated booking record containing pilgrim details (PII restricted to Main Admin, assigned Zone Coordinator, and assigned Help Desk; strictly blocked from Volunteers).",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingPin": { "type": "string", "maxLength": 12, "pattern": "^[0-9]{4,6}$" },
+        "dedupeKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "bookingType": { "type": "string", "enum": ["advance", "walk_in", "ivr", "offline_sync"] },
+        "channel": { "type": "string", "enum": ["web", "ivr", "helpdesk", "offline_station"] },
+        "offlineRequestId": { "type": "string", "maxLength": 80 },
+        "offlineStationId": { "type": "string", "maxLength": 64 },
+        "pilgrimName": { "type": "string", "maxLength": 120 },
+        "mobile": { "type": "string", "maxLength": 20 },
+        "age": { "type": "number" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "te", "hi"] },
+        "visitDate": { "type": "string", "maxLength": 20 },
+        "session": { "type": "string", "enum": ["morning", "afternoon"] },
+        "windowIndex": { "type": "number" },
+        "arrivalWindow": { "type": "string", "maxLength": 40 },
+        "slotKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "preferredGhatId": { "type": "string", "maxLength": 64 },
+        "ghatId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ghatName": { "type": "string", "maxLength": 120 },
+        "zoneId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportingLocation": { "type": "string", "maxLength": 200 },
+        "pilgrimsCount": { "type": "number" },
+        "capacityUnitsReserved": { "type": "number" },
+        "capacityReleased": { "type": "boolean" },
+        "mobilityRequirements": { "type": "string", "maxLength": 300 },
+        "wheelchairRequired": { "type": "boolean" },
+        "companionPreference": { "type": "string", "enum": ["family_companion", "sahaya_volunteer"] },
+        "companionName": { "type": "string", "maxLength": 120 },
+        "emergencyContactName": { "type": "string", "maxLength": 120 },
+        "emergencyContactPhone": { "type": "string", "maxLength": 20 },
+        "emergencyContactConsent": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Request Submitted", "Pending Allocation", "Resources Verified", "Arrival Window Assigned",
+            "Booking Confirmed", "Ready for Arrival", "Checked In", "Assistance In Progress",
+            "Completed", "Waitlisted", "Pending Sync", "Rescheduling Required", "Cancelled",
+            "No-Show", "Allocation Failed / Staff Review Required", "Confirmed", "In Service", "Rescheduled"
+          ]
+        },
+        "statusHistory": { "type": "array" },
+        "allocationReason": { "type": "string", "maxLength": 600 },
+        "checkinStatus": { "type": "string", "enum": ["Not Checked In", "Checked In", "Late Arrival", "Completed", "No-Show"] },
+        "wheelchairStatus": { "type": "string", "enum": ["Not Required", "Pending", "Reserved", "Issued", "Returned"] },
+        "wheelchairAssetId": { "type": "string", "maxLength": 64 },
+        "assignedVolunteerUid": { "type": "string", "maxLength": 128 },
+        "assignedVolunteerName": { "type": "string", "maxLength": 120 },
+        "volunteerTaskStatus": { "type": "string", "enum": ["Unassigned", "Assigned", "Accepted", "On the Way", "Arrived", "In Service", "Completed"] },
+        "priority": { "type": "string", "enum": ["Standard", "High", "Urgent"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "profileIncomplete": { "type": "boolean" },
+        "confirmationState": { "type": "string", "enum": ["Pending 3-Day Confirmation", "Confirmed Within 3-Day Window", "Immediate Walk-In", "Demo Accelerated"] },
+        "isDemo": { "type": "boolean" },
+        "qrToken": { "type": "string", "maxLength": 256 },
+        "qrNonce": { "type": "string", "maxLength": 64 },
+        "qrUsedAt": { "type": "string", "maxLength": 64 },
+        "verificationStatus": { "type": "string", "enum": ["Unverified", "Verified", "Flagged"] },
+        "verificationMethod": { "type": "string", "enum": ["verbal_confirmation", "booking_details_match", "companion_confirmation", "mobility_assessment", "other_non_id"] },
+        "verifiedByUid": { "type": "string", "maxLength": 128 },
+        "verifiedByName": { "type": "string", "maxLength": 120 },
+        "verifiedAt": { "type": "string", "maxLength": 64 },
+        "verificationNotes": { "type": "string", "maxLength": 300 },
+        "assistanceEligibilityConfirmed": { "type": "boolean" },
+        "suspiciousFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "bookingId", "bookingPin", "dedupeKey", "bookingType", "channel",
+        "pilgrimName", "mobile", "age", "preferredLanguage", "visitDate",
+        "session", "windowIndex", "arrivalWindow", "slotKey", "ghatId",
+        "ghatName", "zoneId", "reportingLocation", "pilgrimsCount",
+        "mobilityRequirements", "wheelchairRequired", "companionPreference",
+        "emergencyContactName", "emergencyContactPhone", "emergencyContactConsent",
+        "status", "statusHistory", "allocationReason", "checkinStatus", "wheelchairStatus",
+        "volunteerTaskStatus", "priority", "createdAt", "updatedAt"
+      ]
+    },
+    "VolunteerTask": {
+      "title": "Sanitized Volunteer Escort Task (Zero PII)",
+      "description": "Strict operational volunteer task document with zero pilgrim phone, emergency contact, PIN, or identity PII.",
+      "type": "object",
+      "properties": {
+        "taskId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedVolunteerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "assignedVolunteerName": { "type": "string", "maxLength": 120 },
+        "assignedByUid": { "type": "string", "maxLength": 128 },
+        "ghatId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ghatName": { "type": "string", "maxLength": 120 },
+        "zoneId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportingLocation": { "type": "string", "maxLength": 200 },
+        "visitDate": { "type": "string", "maxLength": 20 },
+        "session": { "type": "string", "enum": ["morning", "afternoon"] },
+        "arrivalWindow": { "type": "string", "maxLength": 60 },
+        "pilgrimsCount": { "type": "number" },
+        "preferredLanguage": { "type": "string", "enum": ["en", "te", "hi"] },
+        "mobilityRequirements": { "type": "string", "maxLength": 300 },
+        "wheelchairRequired": { "type": "boolean" },
+        "wheelchairStatus": { "type": "string", "enum": ["Not Required", "Pending", "Reserved", "Issued", "Returned"] },
+        "wheelchairAssetId": { "type": "string", "maxLength": 64 },
+        "priority": { "type": "string", "enum": ["Standard", "High", "Urgent"] },
+        "status": { "type": "string", "enum": ["Assigned", "Accepted", "On the Way", "Arrived", "In Service", "Completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "taskId", "bookingId", "assignedVolunteerUid", "assignedVolunteerName",
+        "assignedByUid", "ghatId", "ghatName", "zoneId", "reportingLocation",
+        "visitDate", "session", "arrivalWindow", "pilgrimsCount", "preferredLanguage",
+        "mobilityRequirements", "wheelchairRequired", "wheelchairStatus",
+        "wheelchairAssetId", "priority", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "OfflineStationQuota": {
+      "title": "Server-Enforced Offline Station Quota",
+      "description": "Atomic server-side counter tracking offline registration sync volume per station, date, and session.",
+      "type": "object",
+      "properties": {
+        "stationQuotaKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "stationId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ghatId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "zoneId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visitDate": { "type": "string", "maxLength": 20 },
+        "session": { "type": "string", "enum": ["morning", "afternoon"] },
+        "quotaLimit": { "type": "number" },
+        "syncedCount": { "type": "number" },
+        "lastBookingId": { "type": "string", "maxLength": 64 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "stationQuotaKey", "stationId", "ghatId", "zoneId", "visitDate",
+        "session", "quotaLimit", "syncedCount", "lastBookingId", "updatedByUid", "updatedAt"
+      ]
+    },
+    "BookingTracker": {
+      "title": "Public Booking Status Tracker (Zero PII)",
+      "description": "PIN-gated non-PII booking tracking record with stage history and next steps keyed by bookingId_bookingPin.",
+      "type": "object",
+      "properties": {
+        "trackerKey": { "type": "string", "maxLength": 96, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingType": { "type": "string", "enum": ["advance", "walk_in", "ivr", "offline_sync"] },
+        "status": { "type": "string" },
+        "statusHistory": { "type": "array" },
+        "nextSteps": { "type": "string", "maxLength": 400 },
+        "visitDate": { "type": "string", "maxLength": 20 },
+        "ghatId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ghatName": { "type": "string", "maxLength": 120 },
+        "preferredGhatMatched": { "type": "boolean" },
+        "session": { "type": "string", "enum": ["morning", "afternoon"] },
+        "arrivalWindow": { "type": "string", "maxLength": 40 },
+        "reportingLocation": { "type": "string", "maxLength": 200 },
+        "companionPreference": { "type": "string", "enum": ["family_companion", "sahaya_volunteer"] },
+        "wheelchairRequired": { "type": "boolean" },
+        "wheelchairStatus": { "type": "string", "enum": ["Not Required", "Pending", "Reserved", "Issued", "Returned"] },
+        "wheelchairAssetId": { "type": "string", "maxLength": 64 },
+        "checkinStatus": { "type": "string", "enum": ["Not Checked In", "Checked In", "Late Arrival", "Completed", "No-Show"] },
+        "confirmationState": { "type": "string", "enum": ["Pending 3-Day Confirmation", "Confirmed Within 3-Day Window", "Immediate Walk-In", "Demo Accelerated"] },
+        "profileIncomplete": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
+        "qrToken": { "type": "string", "maxLength": 256 },
+        "verificationStatus": { "type": "string", "enum": ["Unverified", "Verified", "Flagged"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "trackerKey", "bookingId", "bookingType", "status", "statusHistory", "nextSteps",
+        "visitDate", "ghatId", "ghatName", "preferredGhatMatched", "session",
+        "arrivalWindow", "reportingLocation", "companionPreference",
+        "wheelchairRequired", "wheelchairStatus", "checkinStatus", "updatedAt"
+      ]
+    },
+    "BookingDedupe": {
+      "title": "Booking Duplicate Prevention & Idempotency Lock",
+      "description": "Opaque hash key preventing duplicate bookings for the same pilgrim/date/session or retry.",
+      "type": "object",
+      "properties": {
+        "dedupeKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visitDate": { "type": "string", "maxLength": 20 },
+        "session": { "type": "string", "enum": ["morning", "afternoon"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dedupeKey", "bookingId", "visitDate", "session", "createdAt"]
+    },
+    "Wheelchair": {
+      "title": "Wheelchair Asset",
+      "description": "Individual wheelchair asset lifecycle and custody tracking.",
+      "type": "object",
+      "properties": {
+        "assetId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ghatId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ghatName": { "type": "string", "maxLength": 120 },
+        "zoneId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": {
+          "type": "string",
+          "enum": ["Available", "Reserved", "Issued", "Returned", "Inspection", "Damaged", "Missing", "Needs Cleaning", "Under Maintenance"]
+        },
+        "currentBookingId": { "type": "string", "maxLength": 64 },
+        "lastIssuedAt": { "type": "string", "maxLength": 40 },
+        "lastReturnedAt": { "type": "string", "maxLength": 40 },
+        "responsibleStaffUid": { "type": "string", "maxLength": 128 },
+        "responsibleStaffName": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["assetId", "ghatId", "ghatName", "zoneId", "status", "updatedAt"]
+    },
+    "Incident": {
+      "title": "Safety & Operations Incident",
+      "description": "Escalated incident or assignment issue reported by Help Desk, Volunteer, Zone Coordinator, or Main Admin.",
+      "type": "object",
+      "properties": {
+        "incidentId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ghatId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ghatName": { "type": "string", "maxLength": 120 },
+        "zoneId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "maxLength": 80 },
+        "severity": { "type": "string", "enum": ["Low", "Medium", "High", "Critical"] },
+        "description": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["Open", "Acknowledged", "In Progress", "Resolved"] },
+        "reportedByUid": { "type": "string", "maxLength": 128 },
+        "reportedByName": { "type": "string", "maxLength": 120 },
+        "reportedByRole": { "type": "string", "maxLength": 40 },
+        "resolutionNotes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "incidentId", "ghatId", "ghatName", "zoneId", "category", "severity",
+        "description", "status", "reportedByUid", "reportedByName", "reportedByRole",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "StaffUser": {
+      "title": "Staff Account & Role Assignment",
+      "description": "Individual authenticated staff profile and RBAC role managed strictly by Main Admin (zoneCoordinator, helpdesk, volunteer, mainAdmin).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["unassigned", "zoneCoordinator", "helpdesk", "volunteer", "mainAdmin"] },
+        "active": { "type": "boolean" },
+        "assignedZoneId": { "type": "string", "maxLength": 64 },
+        "assignedGhatId": { "type": "string", "maxLength": 64 },
+        "skills": { "type": "string", "maxLength": 200 },
+        "availability": { "type": "string", "enum": ["Available", "On Task", "On Break", "Off Duty"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "active", "availability", "createdAt", "updatedAt"]
+    },
+    "StaffDirectoryInvite": {
+      "title": "Pre-Provisioned Staff Directory Invite",
+      "description": "Main Admin pre-approved staff email-to-role provisioning entry preventing self-promotion.",
+      "type": "object",
+      "properties": {
+        "emailKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["zoneCoordinator", "helpdesk", "volunteer", "mainAdmin"] },
+        "active": { "type": "boolean" },
+        "assignedZoneId": { "type": "string", "maxLength": 64 },
+        "assignedGhatId": { "type": "string", "maxLength": 64 },
+        "skills": { "type": "string", "maxLength": 200 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["emailKey", "email", "displayName", "role", "active", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "Operational Audit Log",
+      "description": "Append-only individual staff audit trail.",
+      "type": "object",
+      "properties": {
+        "logId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "action": { "type": "string", "maxLength": 100 },
+        "entityType": { "type": "string", "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 80 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["logId", "action", "entityType", "entityId", "actorUid", "actorName", "actorRole", "details", "createdAt"]
+    },
+    "BookingEvent": {
+      "title": "Immutable Booking & Operations Audit Event",
+      "description": "Append-only zero-PII audit trail recording every booking, verification, QR scan, volunteer, wheelchair, and incident action.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 100, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 64 },
+        "actionType": { "type": "string", "maxLength": 64 },
+        "previousState": { "type": "string", "maxLength": 120 },
+        "newState": { "type": "string", "maxLength": 120 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "actorRole": { "type": "string", "maxLength": 40 },
+        "ghatId": { "type": "string", "maxLength": 64 },
+        "zoneId": { "type": "string", "maxLength": 64 },
+        "reason": { "type": "string", "maxLength": 400 },
+        "sourceChannel": { "type": "string", "maxLength": 40 },
+        "resourceRefs": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "eventId", "bookingId", "actionType", "previousState", "newState",
+        "actorUid", "actorName", "actorRole", "ghatId", "zoneId",
+        "reason", "sourceChannel", "resourceRefs", "createdAt"
+      ]
+    },
+    "SystemMeta": {
+      "title": "System Metadata",
+      "description": "Initialization sentinel document preventing duplicate seeding.",
+      "type": "object",
+      "properties": {
+        "initialized": { "type": "boolean" },
+        "initializedAt": { "type": "string", "format": "date-time" },
+        "initializedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["initialized", "initializedAt", "initializedBy"]
+    }
+  },
+  "firestore": {
+    "/ghats/{ghatId}": {
+      "schema": { "$ref": "#/entities/Ghat" },
+      "description": "Accessible Ghat configurations, capacities, facilities, and verified emergency locations."
+    },
+    "/safetyAdvisories/{advisoryId}": {
+      "schema": { "$ref": "#/entities/SafetyAdvisory" },
+      "description": "Official or clearly marked sample water-level, river current, and crowd advisories per Ghat."
+    },
+    "/eventSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/EventSettings" },
+      "description": "Pushkaralu 2027 dates, session windows, grace periods, offline quotas, and authorised helpline."
+    },
+    "/slotCapacities/{slotKey}": {
+      "schema": { "$ref": "#/entities/SlotCapacity" },
+      "description": "Per-window slot occupancy and resource counters used inside atomic Firestore transactions."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Central auto-allocated pilgrim booking records with PII protected strictly to Main Admin, assigned Zone Coordinator, and assigned Help Desk."
+    },
+    "/volunteerTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/VolunteerTask" },
+      "description": "Zero-PII operational escort task records accessible to assigned Volunteers, Zone Coordinators, Help Desk, and Main Admin."
+    },
+    "/offlineStationQuotas/{stationQuotaKey}": {
+      "schema": { "$ref": "#/entities/OfflineStationQuota" },
+      "description": "Server-side offline registration station quota ledgers preventing offline sync abuse."
+    },
+    "/bookingTrackers/{trackerKey}": {
+      "schema": { "$ref": "#/entities/BookingTracker" },
+      "description": "PIN-protected zero-PII booking tracking documents with timestamped stage history."
+    },
+    "/bookingDedupe/{dedupeKey}": {
+      "schema": { "$ref": "#/entities/BookingDedupe" },
+      "description": "Opaque duplicate-booking and idempotency lock records."
+    },
+    "/wheelchairs/{assetId}": {
+      "schema": { "$ref": "#/entities/Wheelchair" },
+      "description": "Wheelchair fleet assets with unique asset IDs and full custody lifecycle."
+    },
+    "/incidents/{incidentId}": {
+      "schema": { "$ref": "#/entities/Incident" },
+      "description": "Operational and safety incidents escalated across Ghats and zones."
+    },
+    "/staffUsers/{uid}": {
+      "schema": { "$ref": "#/entities/StaffUser" },
+      "description": "Individual staff role profiles (zoneCoordinator, helpdesk, volunteer, mainAdmin)."
+    },
+    "/staffDirectory/{emailKey}": {
+      "schema": { "$ref": "#/entities/StaffDirectoryInvite" },
+      "description": "Main Admin pre-provisioned staff email invitations enforcing role provisioning without self-promotion."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable operational and administrative audit logs."
+    },
+    "/bookingEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/BookingEvent" },
+      "description": "Append-only zero-PII booking and operational lifecycle audit events with role-scoped visibility."
+    },
+    "/systemMeta/{docId}": {
+      "schema": { "$ref": "#/entities/SystemMeta" },
+      "description": "System initialization sentinel metadata."
+    }
+  }
+}

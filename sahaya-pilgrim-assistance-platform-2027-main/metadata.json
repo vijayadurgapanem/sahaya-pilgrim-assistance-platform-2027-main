@@ -1,0 +1,6 @@
+{
+  "name": "SAHAYA — Unified Pilgrim Assistance & Accessibility Network",
+  "description": "Safe, accessible, and dignified pilgrimage assistance network for elderly and differently abled pilgrims during Godavari Pushkaralu 2027.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

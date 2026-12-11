@@ -1,0 +1,1138 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Primitives & Role Hierarchy Helpers (Single-Fetch Pattern)
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function userDirectoryKey() {
+      return request.auth.token.email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedEmail() && request.auth.token.email == 'vijayadurgapanem76@gmail.com';
+    }
+
+    function hasStaffDoc() {
+      return isVerifiedEmail() && exists(/databases/$(database)/documents/staffUsers/$(request.auth.uid));
+    }
+
+    function staffData() {
+      return get(/databases/$(database)/documents/staffUsers/$(request.auth.uid)).data;
+    }
+
+    function staffIsMainAdmin(s) {
+      return s.active == true && s.role == 'mainAdmin';
+    }
+
+    function staffMatchesZone(s, zoneId) {
+      return s.active == true
+        && s.role == 'zoneCoordinator'
+        && ('assignedZoneId' in s)
+        && s.assignedZoneId is string
+        && s.assignedZoneId.size() > 0
+        && s.assignedZoneId == zoneId;
+    }
+
+    function staffMatchesGhat(s, ghatId) {
+      return s.active == true
+        && s.role == 'helpdesk'
+        && ('assignedGhatId' in s)
+        && s.assignedGhatId is string
+        && s.assignedGhatId.size() > 0
+        && s.assignedGhatId == ghatId;
+    }
+
+    function staffIsActiveVolunteer(s) {
+      return s.active == true && s.role == 'volunteer';
+    }
+
+    function staffIsActive(s) {
+      return s.active == true && s.role in ['zoneCoordinator', 'helpdesk', 'volunteer', 'mainAdmin'];
+    }
+
+    function isMainAdmin() {
+      return isBootstrappedAdmin() || (hasStaffDoc() && staffIsMainAdmin(staffData()));
+    }
+
+    function isZoneCoordinatorForZone(zoneId) {
+      return hasStaffDoc() && staffMatchesZone(staffData(), zoneId);
+    }
+
+    function isHelpDeskForGhat(ghatId) {
+      return hasStaffDoc() && staffMatchesGhat(staffData(), ghatId);
+    }
+
+    function isActiveVolunteer() {
+      return hasStaffDoc() && staffIsActiveVolunteer(staffData());
+    }
+
+    function isActiveStaff() {
+      return isBootstrappedAdmin() || (hasStaffDoc() && staffIsActive(staffData()));
+    }
+
+    function canManageGhatSlot(ghatId) {
+      return isMainAdmin()
+        || (
+          hasStaffDoc() && (
+            staffMatchesGhat(staffData(), ghatId)
+            || (
+              exists(/databases/$(database)/documents/ghats/$(ghatId))
+              && staffMatchesZone(staffData(), get(/databases/$(database)/documents/ghats/$(ghatId)).data.zoneId)
+            )
+          )
+        );
+    }
+
+    function inviteMatchesProfile(inv, d) {
+      return inv.active == true
+        && d.role == inv.role
+        && d.role in ['zoneCoordinator', 'helpdesk', 'volunteer', 'mainAdmin']
+        && d.active == true
+        && d.email.lower() == request.auth.token.email.lower()
+        && d.assignedZoneId == inv.assignedZoneId
+        && d.assignedGhatId == inv.assignedGhatId
+        && (
+          (!('updatedBy' in inv) && !('createdBy' in inv))
+          || (('createdBy' in d) && (
+            (('updatedBy' in inv) && d.createdBy == inv.updatedBy)
+            || (('createdBy' in inv) && d.createdBy == inv.createdBy)
+          ))
+        );
+    }
+
+    function matchesProvisionedDirectoryInvite(d) {
+      return isVerifiedEmail()
+        && exists(/databases/$(database)/documents/staffDirectory/$(userDirectoryKey()))
+        && inviteMatchesProfile(get(/databases/$(database)/documents/staffDirectory/$(userDirectoryKey())).data, d);
+    }
+
+    // 3. Entity Validation Blueprints (Strict Allowlist + Single-Pass Field Validation)
+
+    function isValidGhat(d) {
+      return d.keys().hasOnly([
+        'ghatId', 'name', 'teluguName', 'hindiName', 'zoneId', 'zoneName', 'locationCity',
+        'reportingLocation', 'status', 'bookingsSuspended', 'suspensionReason',
+        'approvedMaxCapacityPerWindow', 'advanceQuotaPerWindow', 'walkInQuotaPerWindow',
+        'wheelchairPoolSize', 'volunteerPoolSize', 'facilities', 'emergencyInfo',
+        'isSampleData', 'updatedAt', 'updatedBy'
+      ])
+      && isValidId(d.ghatId)
+      && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+      && isValidId(d.zoneId)
+      && d.zoneName is string && d.zoneName.size() >= 1 && d.zoneName.size() <= 120
+      && d.reportingLocation is string && d.reportingLocation.size() >= 1 && d.reportingLocation.size() <= 200
+      && d.status in ['Open', 'Busy', 'Restricted', 'Closed', 'Safety Alert']
+      && d.bookingsSuspended is bool
+      && d.approvedMaxCapacityPerWindow is number && d.approvedMaxCapacityPerWindow >= 1 && d.approvedMaxCapacityPerWindow <= 500
+      && d.advanceQuotaPerWindow is number && d.advanceQuotaPerWindow >= 0 && d.advanceQuotaPerWindow <= 500
+      && d.walkInQuotaPerWindow is number && d.walkInQuotaPerWindow >= 0 && d.walkInQuotaPerWindow <= 500
+      && (d.advanceQuotaPerWindow + d.walkInQuotaPerWindow) <= d.approvedMaxCapacityPerWindow
+      && d.wheelchairPoolSize is number && d.wheelchairPoolSize >= 0 && d.wheelchairPoolSize <= 200
+      && d.volunteerPoolSize is number && d.volunteerPoolSize >= 0 && d.volunteerPoolSize <= 200
+      && 'updatedAt' in d
+      && (!('suspensionReason' in d) || (d.suspensionReason is string && d.suspensionReason.size() <= 300))
+      && (!('teluguName' in d) || (d.teluguName is string && d.teluguName.size() <= 160))
+      && (!('hindiName' in d) || (d.hindiName is string && d.hindiName.size() <= 160))
+      && (!('locationCity' in d) || (d.locationCity is string && d.locationCity.size() <= 100))
+      && (!('updatedBy' in d) || (d.updatedBy is string && d.updatedBy.size() <= 128))
+      && (!('isSampleData' in d) || d.isSampleData is bool);
+    }
+
+    function isValidSafetyAdvisory(d) {
+      return d.keys().hasOnly([
+        'advisoryId', 'ghatId', 'ghatName', 'status', 'waterLevelAdvisory',
+        'riverCurrentWarning', 'restrictedBathingAreas', 'crowdStatus',
+        'sourceAuthority', 'isSampleData', 'updatedAt', 'updatedBy'
+      ])
+      && isValidId(d.advisoryId)
+      && isValidId(d.ghatId)
+      && d.ghatName is string && d.ghatName.size() >= 1 && d.ghatName.size() <= 120
+      && d.status in ['Open', 'Busy', 'Restricted', 'Closed', 'Safety Alert']
+      && d.waterLevelAdvisory is string && d.waterLevelAdvisory.size() <= 400
+      && d.riverCurrentWarning is string && d.riverCurrentWarning.size() <= 400
+      && d.restrictedBathingAreas is string && d.restrictedBathingAreas.size() <= 400
+      && d.crowdStatus is string && d.crowdStatus.size() <= 200
+      && d.sourceAuthority is string && d.sourceAuthority.size() <= 200
+      && d.isSampleData is bool
+      && 'updatedAt' in d
+      && (!('updatedBy' in d) || (d.updatedBy is string && d.updatedBy.size() <= 128));
+    }
+
+    function isValidEventSettings(d) {
+      return d.keys().hasOnly([
+        'settingId', 'eventName', 'startDate', 'endDate', 'morningWindows',
+        'afternoonWindows', 'gracePeriodMinutes', 'offlineStationQuotaLimit',
+        'helplineNumber', 'helplineVerified', 'helplineAuthorityNote',
+        'updatedAt', 'updatedBy'
+      ])
+      && isValidId(d.settingId)
+      && d.eventName is string && d.eventName.size() >= 1 && d.eventName.size() <= 160
+      && d.startDate is string && d.startDate.size() <= 20
+      && d.endDate is string && d.endDate.size() <= 20
+      && d.morningWindows is list && d.morningWindows.size() >= 1 && d.morningWindows.size() <= 24 && d.morningWindows[0] is string
+      && d.afternoonWindows is list && d.afternoonWindows.size() >= 1 && d.afternoonWindows.size() <= 24 && d.afternoonWindows[0] is string
+      && d.gracePeriodMinutes is number && d.gracePeriodMinutes >= 5 && d.gracePeriodMinutes <= 120
+      && d.offlineStationQuotaLimit is number && d.offlineStationQuotaLimit >= 1 && d.offlineStationQuotaLimit <= 100
+      && 'updatedAt' in d
+      && (!('helplineNumber' in d) || (d.helplineNumber is string && d.helplineNumber.size() <= 32))
+      && (!('helplineVerified' in d) || d.helplineVerified is bool)
+      && (!('helplineAuthorityNote' in d) || (d.helplineAuthorityNote is string && d.helplineAuthorityNote.size() <= 240))
+      && (!('updatedBy' in d) || (d.updatedBy is string && d.updatedBy.size() <= 128));
+    }
+
+    function isValidSlotCapacity(d) {
+      return d.keys().hasOnly([
+        'slotKey', 'ghatId', 'visitDate', 'session', 'windowIndex', 'arrivalWindow',
+        'approvedMaxCapacity', 'advanceQuota', 'advanceUsed', 'walkInQuota', 'walkInUsed',
+        'wheelchairPool', 'wheelchairReserved', 'volunteerPool', 'volunteerReserved',
+        'suspended', 'lastBookingId', 'updatedAt'
+      ])
+      && isValidId(d.slotKey)
+      && isValidId(d.ghatId)
+      && d.visitDate is string && d.visitDate.size() <= 20
+      && d.session in ['morning', 'afternoon']
+      && d.windowIndex is number && d.windowIndex >= 0 && d.windowIndex <= 24
+      && d.arrivalWindow is string && d.arrivalWindow.size() <= 40
+      && d.approvedMaxCapacity is number && d.approvedMaxCapacity >= 1 && d.approvedMaxCapacity <= 500
+      && d.advanceQuota is number && d.advanceQuota >= 0 && d.advanceQuota <= d.approvedMaxCapacity
+      && d.walkInQuota is number && d.walkInQuota >= 0 && d.walkInQuota <= d.approvedMaxCapacity
+      && d.advanceUsed is number && d.advanceUsed >= 0 && d.advanceUsed <= d.advanceQuota
+      && d.walkInUsed is number && d.walkInUsed >= 0 && d.walkInUsed <= d.walkInQuota
+      && (d.advanceUsed + d.walkInUsed) <= d.approvedMaxCapacity
+      && d.wheelchairPool is number && d.wheelchairPool >= 0 && d.wheelchairPool <= 200
+      && d.wheelchairReserved is number && d.wheelchairReserved >= 0 && d.wheelchairReserved <= d.wheelchairPool
+      && d.volunteerPool is number && d.volunteerPool >= 0 && d.volunteerPool <= 200
+      && d.volunteerReserved is number && d.volunteerReserved >= 0 && d.volunteerReserved <= d.volunteerPool
+      && d.suspended is bool
+      && 'updatedAt' in d
+      && (!('lastBookingId' in d) || (d.lastBookingId is string && d.lastBookingId.size() <= 64));
+    }
+
+    function ghatQuotasMatch(g, d) {
+      return g.approvedMaxCapacityPerWindow == d.approvedMaxCapacity
+        && g.advanceQuotaPerWindow == d.advanceQuota
+        && g.walkInQuotaPerWindow == d.walkInQuota
+        && g.bookingsSuspended == false
+        && g.status in ['Open', 'Busy'];
+    }
+
+    function isOpenAndMatchesGhatQuotas(d) {
+      let ghatPath = /databases/$(database)/documents/ghats/$(d.ghatId);
+      return !exists(ghatPath)
+        ? (d.approvedMaxCapacity <= 30 && d.wheelchairPool <= 15 && d.volunteerPool <= 15)
+        : ghatQuotasMatch(get(ghatPath).data, d);
+    }
+
+    function matchesPublicAdvanceBooking(slotKey, bookingId, delta) {
+      let b = getAfter(/databases/$(database)/documents/bookings/$(bookingId)).data;
+      return b.bookingType in ['advance', 'ivr']
+        && b.channel in ['web', 'ivr']
+        && b.slotKey == slotKey
+        && b.pilgrimsCount == delta;
+    }
+
+    function isPublicAdvanceSlotCreate(slotKey, d) {
+      return d.suspended == false
+        && d.walkInUsed == 0
+        && d.advanceUsed >= 1
+        && d.advanceUsed <= 4
+        && d.wheelchairReserved >= 0 && d.wheelchairReserved <= 1
+        && d.volunteerReserved >= 0 && d.volunteerReserved <= 1
+        && ('lastBookingId' in d) && isValidId(d.lastBookingId)
+        && isOpenAndMatchesGhatQuotas(d)
+        && matchesPublicAdvanceBooking(slotKey, d.lastBookingId, d.advanceUsed);
+    }
+
+    function isPublicAdvanceSlotIncrement(slotKey, inc, ex) {
+      return ex.suspended == false
+        && inc.diff(ex).affectedKeys().hasOnly([
+          'advanceUsed', 'walkInUsed', 'wheelchairReserved', 'volunteerReserved', 'lastBookingId', 'updatedAt'
+        ])
+        && inc.walkInUsed == ex.walkInUsed
+        && (inc.advanceUsed - ex.advanceUsed) >= 1
+        && (inc.advanceUsed - ex.advanceUsed) <= 4
+        && inc.wheelchairReserved >= ex.wheelchairReserved
+        && inc.wheelchairReserved <= ex.wheelchairReserved + 1
+        && inc.volunteerReserved >= ex.volunteerReserved
+        && inc.volunteerReserved <= ex.volunteerReserved + 1
+        && ('lastBookingId' in inc) && isValidId(inc.lastBookingId)
+        && isGhatOpenForAllocation(inc.ghatId)
+        && matchesPublicAdvanceBooking(slotKey, inc.lastBookingId, inc.advanceUsed - ex.advanceUsed);
+    }
+
+    function isValidBookingStatus(st) {
+      return st in [
+        'Request Submitted', 'Pending Allocation', 'Resources Verified',
+        'Arrival Window Assigned', 'Booking Confirmed', 'Ready for Arrival',
+        'Confirmed', 'Waitlisted', 'Pending Sync', 'Checked In',
+        'Assistance In Progress', 'In Service', 'Completed',
+        'Rescheduling Required', 'Cancelled', 'No-Show', 'Rescheduled',
+        'Allocation Failed / Staff Review Required'
+      ];
+    }
+
+    function isValidBooking(d) {
+      return d.keys().hasOnly([
+        'bookingId', 'bookingPin', 'dedupeKey', 'idempotencyKey', 'bookingType', 'channel',
+        'offlineRequestId', 'offlineStationId', 'pilgrimName', 'profileIncomplete', 'mobile', 'age',
+        'preferredLanguage', 'visitDate', 'session', 'windowIndex', 'arrivalWindow',
+        'slotKey', 'preferredGhatId', 'ghatId', 'ghatName', 'zoneId', 'reportingLocation',
+        'pilgrimsCount', 'capacityUnitsReserved', 'capacityReleased',
+        'mobilityRequirements', 'wheelchairRequired', 'companionPreference',
+        'companionName', 'emergencyContactName', 'emergencyContactPhone', 'emergencyContactConsent',
+        'status', 'confirmationState', 'isDemo', 'qrToken', 'qrNonce', 'qrUsedAt',
+        'verificationStatus', 'verificationMethod', 'verifiedByUid', 'verifiedByName',
+        'verifiedAt', 'verificationNotes', 'assistanceEligibilityConfirmed', 'suspiciousFlag',
+        'statusHistory', 'allocationReason', 'checkinStatus', 'wheelchairStatus',
+        'wheelchairAssetId', 'assignedVolunteerUid', 'assignedVolunteerName', 'volunteerTaskStatus',
+        'priority', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(d.bookingId)
+      && d.bookingPin is string && d.bookingPin.size() >= 4 && d.bookingPin.size() <= 6 && d.bookingPin.matches('^[0-9]+$')
+      && isValidId(d.dedupeKey)
+      && d.bookingType in ['advance', 'walk_in', 'ivr', 'offline_sync']
+      && d.channel in ['web', 'ivr', 'helpdesk', 'offline_station']
+      && d.pilgrimName is string && d.pilgrimName.size() >= 1 && d.pilgrimName.size() <= 120
+      && (!('profileIncomplete' in d) || d.profileIncomplete is bool)
+      && d.mobile is string && d.mobile.size() >= 10 && d.mobile.size() <= 20
+      && d.age is number && d.age >= 1 && d.age <= 120
+      && d.preferredLanguage in ['en', 'te', 'hi']
+      && d.visitDate is string && d.visitDate.size() <= 20
+      && d.session in ['morning', 'afternoon']
+      && d.windowIndex is number && d.windowIndex >= 0 && d.windowIndex <= 24
+      && d.arrivalWindow is string && d.arrivalWindow.size() <= 60
+      && isValidId(d.slotKey)
+      && isValidId(d.ghatId)
+      && d.ghatName is string && d.ghatName.size() <= 120
+      && isValidId(d.zoneId)
+      && d.reportingLocation is string && d.reportingLocation.size() <= 200
+      && d.pilgrimsCount is number && d.pilgrimsCount >= 1 && d.pilgrimsCount <= 4
+      && (!('capacityUnitsReserved' in d) || (d.capacityUnitsReserved is number && d.capacityUnitsReserved >= 0 && d.capacityUnitsReserved <= 4))
+      && (!('capacityReleased' in d) || d.capacityReleased is bool)
+      && d.mobilityRequirements is string && d.mobilityRequirements.size() <= 300
+      && d.wheelchairRequired is bool
+      && d.companionPreference in ['family_companion', 'sahaya_volunteer']
+      && d.emergencyContactName is string && d.emergencyContactName.size() >= 1 && d.emergencyContactName.size() <= 120
+      && d.emergencyContactPhone is string && d.emergencyContactPhone.size() >= 10 && d.emergencyContactPhone.size() <= 20
+      && d.emergencyContactConsent == true
+      && isValidBookingStatus(d.status)
+      && (!('confirmationState' in d) || d.confirmationState in ['pending_3day_confirmation', 'confirmed', 'waitlisted', 'staff_review', 'same_day_walk_in', 'demo_accelerated'])
+      && (!('isDemo' in d) || d.isDemo is bool)
+      && (!('qrToken' in d) || (d.qrToken is string && d.qrToken.size() <= 180))
+      && (!('qrNonce' in d) || (d.qrNonce is string && d.qrNonce.size() <= 64))
+      && (!('qrUsedAt' in d) || (d.qrUsedAt is string && d.qrUsedAt.size() <= 40))
+      && (!('verificationStatus' in d) || d.verificationStatus in ['Unverified', 'Verified', 'Flagged'])
+      && (!('verificationMethod' in d) || (d.verificationMethod is string && d.verificationMethod.size() <= 64))
+      && (!('verifiedByUid' in d) || (d.verifiedByUid is string && d.verifiedByUid.size() <= 128))
+      && (!('verifiedByName' in d) || (d.verifiedByName is string && d.verifiedByName.size() <= 120))
+      && (!('verifiedAt' in d) || (d.verifiedAt is string && d.verifiedAt.size() <= 40))
+      && (!('verificationNotes' in d) || (d.verificationNotes is string && d.verificationNotes.size() <= 300))
+      && (!('assistanceEligibilityConfirmed' in d) || d.assistanceEligibilityConfirmed is bool)
+      && (!('suspiciousFlag' in d) || d.suspiciousFlag is bool)
+      && d.checkinStatus in ['Not Checked In', 'Checked In', 'Late Arrival', 'Completed', 'No-Show']
+      && d.wheelchairStatus in ['Not Required', 'Pending', 'Reserved', 'Issued', 'Returned']
+      && d.volunteerTaskStatus in ['Unassigned', 'Assigned', 'Accepted', 'On the Way', 'Arrived', 'In Service', 'Completed']
+      && d.priority in ['Standard', 'High', 'Urgent']
+      && 'createdAt' in d && 'updatedAt' in d
+      && (!('idempotencyKey' in d) || (d.idempotencyKey is string && d.idempotencyKey.size() <= 128))
+      && (!('preferredGhatId' in d) || (d.preferredGhatId is string && d.preferredGhatId.size() <= 64))
+      && (!('allocationReason' in d) || (d.allocationReason is string && d.allocationReason.size() <= 500))
+      && (!('statusHistory' in d) || (d.statusHistory is list && d.statusHistory.size() <= 25))
+      && (!('offlineRequestId' in d) || (d.offlineRequestId is string && d.offlineRequestId.size() <= 80))
+      && (!('offlineStationId' in d) || (d.offlineStationId is string && d.offlineStationId.size() <= 64))
+      && (!('companionName' in d) || (d.companionName is string && d.companionName.size() <= 120))
+      && (!('wheelchairAssetId' in d) || (d.wheelchairAssetId is string && d.wheelchairAssetId.size() <= 64))
+      && (!('assignedVolunteerUid' in d) || (d.assignedVolunteerUid is string && d.assignedVolunteerUid.size() <= 128))
+      && (!('assignedVolunteerName' in d) || (d.assignedVolunteerName is string && d.assignedVolunteerName.size() <= 120))
+      && (!('notes' in d) || (d.notes is string && d.notes.size() <= 400));
+    }
+
+    function isValidVolunteerTask(d) {
+      return d.keys().hasOnly([
+        'taskId', 'bookingId', 'assignedVolunteerUid', 'assignedVolunteerName',
+        'assignedByUid', 'ghatId', 'ghatName', 'zoneId', 'reportingLocation',
+        'visitDate', 'session', 'arrivalWindow', 'pilgrimsCount', 'preferredLanguage',
+        'mobilityRequirements', 'wheelchairRequired', 'wheelchairStatus',
+        'wheelchairAssetId', 'priority', 'status', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(d.taskId)
+      && isValidId(d.bookingId)
+      && isValidId(d.assignedVolunteerUid)
+      && d.assignedVolunteerName is string && d.assignedVolunteerName.size() >= 1 && d.assignedVolunteerName.size() <= 120
+      && d.assignedByUid is string && d.assignedByUid.size() >= 1 && d.assignedByUid.size() <= 128
+      && isValidId(d.ghatId)
+      && d.ghatName is string && d.ghatName.size() >= 1 && d.ghatName.size() <= 120
+      && isValidId(d.zoneId)
+      && d.reportingLocation is string && d.reportingLocation.size() >= 1 && d.reportingLocation.size() <= 200
+      && d.visitDate is string && d.visitDate.size() <= 20
+      && d.session in ['morning', 'afternoon']
+      && d.arrivalWindow is string && d.arrivalWindow.size() <= 60
+      && d.pilgrimsCount is number && d.pilgrimsCount >= 1 && d.pilgrimsCount <= 4
+      && d.preferredLanguage in ['en', 'te', 'hi']
+      && d.mobilityRequirements is string && d.mobilityRequirements.size() <= 300
+      && d.wheelchairRequired is bool
+      && d.wheelchairStatus in ['Not Required', 'Pending', 'Reserved', 'Issued', 'Returned']
+      && d.wheelchairAssetId is string && d.wheelchairAssetId.size() <= 64
+      && d.priority in ['Standard', 'High', 'Urgent']
+      && d.status in ['Assigned', 'Accepted', 'On the Way', 'Arrived', 'In Service', 'Completed']
+      && 'createdAt' in d && 'updatedAt' in d;
+    }
+
+    function isValidOfflineStationQuota(d) {
+      return d.keys().hasOnly([
+        'stationQuotaKey', 'stationId', 'ghatId', 'zoneId', 'visitDate',
+        'session', 'quotaLimit', 'syncedCount', 'lastBookingId', 'updatedByUid', 'updatedAt'
+      ])
+      && isValidId(d.stationQuotaKey)
+      && isValidId(d.stationId)
+      && isValidId(d.ghatId)
+      && isValidId(d.zoneId)
+      && d.visitDate is string && d.visitDate.size() <= 20
+      && d.session in ['morning', 'afternoon']
+      && d.quotaLimit is number && d.quotaLimit >= 1 && d.quotaLimit <= 100
+      && d.syncedCount is number && d.syncedCount >= 1 && d.syncedCount <= d.quotaLimit
+      && isValidId(d.lastBookingId)
+      && d.updatedByUid is string && d.updatedByUid == request.auth.uid
+      && 'updatedAt' in d;
+    }
+
+    function isValidBookingTracker(d) {
+      return d.keys().hasOnly([
+        'trackerKey', 'bookingId', 'bookingType', 'status', 'confirmationState', 'isDemo',
+        'qrToken', 'profileIncomplete', 'statusHistory', 'nextSteps',
+        'visitDate', 'ghatId', 'ghatName', 'preferredGhatMatched', 'session',
+        'arrivalWindow', 'reportingLocation', 'companionPreference',
+        'wheelchairRequired', 'wheelchairStatus', 'wheelchairAssetId',
+        'checkinStatus', 'updatedAt'
+      ])
+      && isValidId(d.trackerKey)
+      && isValidId(d.bookingId)
+      && d.bookingType in ['advance', 'walk_in', 'ivr', 'offline_sync']
+      && isValidBookingStatus(d.status)
+      && (!('confirmationState' in d) || d.confirmationState in ['pending_3day_confirmation', 'confirmed', 'waitlisted', 'staff_review', 'same_day_walk_in', 'demo_accelerated'])
+      && (!('isDemo' in d) || d.isDemo is bool)
+      && (!('qrToken' in d) || (d.qrToken is string && d.qrToken.size() <= 180))
+      && (!('profileIncomplete' in d) || d.profileIncomplete is bool)
+      && d.visitDate is string && d.visitDate.size() <= 20
+      && isValidId(d.ghatId)
+      && d.ghatName is string && d.ghatName.size() <= 120
+      && d.session in ['morning', 'afternoon']
+      && d.arrivalWindow is string && d.arrivalWindow.size() <= 60
+      && d.reportingLocation is string && d.reportingLocation.size() <= 200
+      && d.companionPreference in ['family_companion', 'sahaya_volunteer']
+      && d.wheelchairRequired is bool
+      && d.wheelchairStatus in ['Not Required', 'Pending', 'Reserved', 'Issued', 'Returned']
+      && d.checkinStatus in ['Not Checked In', 'Checked In', 'Late Arrival', 'Completed', 'No-Show']
+      && 'updatedAt' in d
+      && (!('statusHistory' in d) || (d.statusHistory is list && d.statusHistory.size() <= 25))
+      && (!('nextSteps' in d) || (d.nextSteps is string && d.nextSteps.size() <= 500))
+      && (!('preferredGhatMatched' in d) || d.preferredGhatMatched is bool)
+      && (!('wheelchairAssetId' in d) || (d.wheelchairAssetId is string && d.wheelchairAssetId.size() <= 64));
+    }
+
+    function isValidBookingDedupe(d) {
+      return d.keys().hasOnly(['dedupeKey', 'bookingId', 'visitDate', 'session', 'createdAt'])
+      && isValidId(d.dedupeKey)
+      && isValidId(d.bookingId)
+      && d.visitDate is string && d.visitDate.size() <= 20
+      && d.session in ['morning', 'afternoon']
+      && 'createdAt' in d;
+    }
+
+    function isValidWheelchair(d) {
+      return d.keys().hasOnly([
+        'assetId', 'ghatId', 'ghatName', 'zoneId', 'status', 'currentBookingId',
+        'lastIssuedAt', 'lastReturnedAt', 'responsibleStaffUid', 'responsibleStaffName',
+        'notes', 'updatedAt'
+      ])
+      && isValidId(d.assetId)
+      && isValidId(d.ghatId)
+      && d.ghatName is string && d.ghatName.size() <= 120
+      && isValidId(d.zoneId)
+      && d.status in ['Available', 'Reserved', 'Issued', 'Returned', 'Inspection', 'Damaged', 'Missing', 'Needs Cleaning', 'Under Maintenance']
+      && 'updatedAt' in d
+      && (!('currentBookingId' in d) || (d.currentBookingId is string && d.currentBookingId.size() <= 64))
+      && (!('lastIssuedAt' in d) || (d.lastIssuedAt is string && d.lastIssuedAt.size() <= 40))
+      && (!('lastReturnedAt' in d) || (d.lastReturnedAt is string && d.lastReturnedAt.size() <= 40))
+      && (!('responsibleStaffUid' in d) || (d.responsibleStaffUid is string && d.responsibleStaffUid.size() <= 128))
+      && (!('responsibleStaffName' in d) || (d.responsibleStaffName is string && d.responsibleStaffName.size() <= 120))
+      && (!('notes' in d) || (d.notes is string && d.notes.size() <= 300));
+    }
+
+    function isValidIncident(d) {
+      return d.keys().hasOnly([
+        'incidentId', 'ghatId', 'ghatName', 'zoneId', 'bookingId', 'category', 'severity',
+        'description', 'status', 'reportedByUid', 'reportedByName', 'reportedByRole',
+        'resolutionNotes', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(d.incidentId)
+      && isValidId(d.ghatId)
+      && d.ghatName is string && d.ghatName.size() <= 120
+      && isValidId(d.zoneId)
+      && d.category is string && d.category.size() >= 1 && d.category.size() <= 80
+      && d.severity in ['Low', 'Medium', 'High', 'Critical']
+      && d.description is string && d.description.size() >= 1 && d.description.size() <= 600
+      && d.status in ['Open', 'Acknowledged', 'In Progress', 'Resolved']
+      && d.reportedByUid is string && d.reportedByUid.size() <= 128
+      && d.reportedByName is string && d.reportedByName.size() <= 120
+      && d.reportedByRole is string && d.reportedByRole.size() <= 40
+      && 'createdAt' in d && 'updatedAt' in d
+      && (!('bookingId' in d) || (d.bookingId is string && d.bookingId.size() <= 64))
+      && (!('resolutionNotes' in d) || (d.resolutionNotes is string && d.resolutionNotes.size() <= 500));
+    }
+
+    function isValidStaffUser(d) {
+      return d.keys().hasOnly([
+        'uid', 'email', 'displayName', 'role', 'active', 'assignedZoneId',
+        'assignedGhatId', 'skills', 'availability', 'createdBy', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(d.uid)
+      && d.email is string && d.email.size() >= 3 && d.email.size() <= 160
+      && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120
+      && d.role in ['unassigned', 'zoneCoordinator', 'helpdesk', 'volunteer', 'mainAdmin']
+      && d.active is bool
+      && d.availability in ['Available', 'On Task', 'On Break', 'Off Duty']
+      && 'createdAt' in d && 'updatedAt' in d
+      && (!('assignedZoneId' in d) || (d.assignedZoneId is string && d.assignedZoneId.size() <= 64))
+      && (!('assignedGhatId' in d) || (d.assignedGhatId is string && d.assignedGhatId.size() <= 64))
+      && (!('skills' in d) || (d.skills is string && d.skills.size() <= 200))
+      && (!('createdBy' in d) || (d.createdBy is string && d.createdBy.size() <= 128));
+    }
+
+    function isValidStaffDirectoryInvite(d) {
+      return d.keys().hasOnly([
+        'emailKey', 'email', 'displayName', 'role', 'active', 'assignedZoneId',
+        'assignedGhatId', 'skills', 'createdBy', 'updatedAt', 'updatedBy'
+      ])
+      && isValidId(d.emailKey)
+      && d.email is string && d.email.size() >= 3 && d.email.size() <= 160
+      && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120
+      && d.role in ['zoneCoordinator', 'helpdesk', 'volunteer', 'mainAdmin']
+      && d.active is bool
+      && d.assignedZoneId is string && d.assignedZoneId.size() <= 64
+      && d.assignedGhatId is string && d.assignedGhatId.size() <= 64
+      && 'updatedAt' in d
+      && (!('skills' in d) || (d.skills is string && d.skills.size() <= 200))
+      && (!('createdBy' in d) || (d.createdBy is string && d.createdBy.size() <= 128))
+      && (!('updatedBy' in d) || (d.updatedBy is string && d.updatedBy.size() <= 128));
+    }
+
+    function isValidAuditLog(d) {
+      return d.keys().hasOnly([
+        'logId', 'action', 'entityType', 'entityId', 'actorUid', 'actorName', 'actorRole', 'details', 'createdAt'
+      ])
+      && isValidId(d.logId)
+      && d.action is string && d.action.size() <= 100
+      && d.entityType is string && d.entityType.size() <= 60
+      && d.entityId is string && d.entityId.size() <= 80
+      && d.actorUid is string && d.actorUid.size() <= 128
+      && d.actorName is string && d.actorName.size() <= 120
+      && d.actorRole is string && d.actorRole.size() <= 40
+      && d.details is string && d.details.size() <= 500
+      && 'createdAt' in d;
+    }
+
+    function isValidBookingEvent(d) {
+      return d.keys().hasOnly([
+        'eventId', 'bookingId', 'actionType', 'previousState', 'newState',
+        'actorUid', 'actorName', 'actorRole', 'ghatId', 'zoneId',
+        'reason', 'sourceChannel', 'resourceRefs', 'createdAt'
+      ])
+      && isValidId(d.eventId)
+      && isValidId(d.bookingId)
+      && d.actionType is string && d.actionType.size() >= 2 && d.actionType.size() <= 64
+      && d.previousState is string && d.previousState.size() <= 120
+      && d.newState is string && d.newState.size() <= 120
+      && d.actorUid is string && d.actorUid.size() >= 1 && d.actorUid.size() <= 128
+      && d.actorName is string && d.actorName.size() >= 1 && d.actorName.size() <= 120
+      && d.actorRole is string && d.actorRole.size() >= 1 && d.actorRole.size() <= 40
+      && isValidId(d.ghatId)
+      && isValidId(d.zoneId)
+      && d.reason is string && d.reason.size() <= 400
+      && d.sourceChannel is string && d.sourceChannel.size() <= 40
+      && (!('resourceRefs' in d) || (d.resourceRefs is string && d.resourceRefs.size() <= 240))
+      && 'createdAt' in d;
+    }
+
+    function isGhatOpenForAllocation(ghatId) {
+      let ghatPath = /databases/$(database)/documents/ghats/$(ghatId);
+      return !exists(ghatPath)
+        ? true
+        : (
+          get(ghatPath).data.bookingsSuspended == false
+          && get(ghatPath).data.status in ['Open', 'Busy']
+        );
+    }
+
+    function hasAtomicSlotReservation(bookingId, d) {
+      let s = getAfter(/databases/$(database)/documents/slotCapacities/$(d.slotKey)).data;
+      return s.lastBookingId == bookingId
+        && s.ghatId == d.ghatId
+        && s.arrivalWindow == d.arrivalWindow;
+    }
+
+    function hasMatchingTrackerAndDedupe(bookingId, d) {
+      let t = getAfter(/databases/$(database)/documents/bookingTrackers/$(bookingId + '_' + d.bookingPin)).data;
+      let dd = getAfter(/databases/$(database)/documents/bookingDedupe/$(d.dedupeKey)).data;
+      return t.bookingId == bookingId
+        && t.status == d.status
+        && dd.bookingId == bookingId;
+    }
+
+    function isAuthorizedBookingChannel(d) {
+      return (
+        d.bookingType in ['advance', 'ivr']
+        && d.channel in ['web', 'ivr']
+        && (!('offlineStationId' in d) || d.offlineStationId == '')
+        && (!('offlineRequestId' in d) || d.offlineRequestId == '')
+      ) || (
+        (
+          (d.bookingType == 'walk_in' && d.channel == 'helpdesk')
+          || (
+            d.bookingType == 'offline_sync'
+            && d.channel == 'offline_station'
+            && ('offlineStationId' in d) && d.offlineStationId.size() >= 2
+            && ('offlineRequestId' in d) && d.offlineRequestId.size() >= 4
+          )
+        )
+        && (isMainAdmin() || isZoneCoordinatorForZone(d.zoneId) || isHelpDeskForGhat(d.ghatId))
+      );
+    }
+
+    function canCreateBookingDoc(bookingId, d) {
+      return isValidBooking(d)
+        && d.bookingId == bookingId
+        && d.checkinStatus == 'Not Checked In'
+        && d.volunteerTaskStatus == 'Unassigned'
+        && d.assignedVolunteerUid == ''
+        && d.assignedVolunteerName == ''
+        && d.wheelchairAssetId == ''
+        && d.createdAt == request.time
+        && d.updatedAt == request.time
+        && isAuthorizedBookingChannel(d)
+        && hasMatchingTrackerAndDedupe(bookingId, d)
+        && (
+          (
+            d.status in ['Booking Confirmed', 'Ready for Arrival', 'Confirmed', 'Pending Allocation']
+            && hasAtomicSlotReservation(bookingId, d)
+          )
+          || (
+            d.status in ['Request Submitted', 'Pending Allocation', 'Waitlisted', 'Allocation Failed / Staff Review Required']
+            && d.wheelchairStatus in ['Not Required', 'Pending']
+          )
+        );
+    }
+
+    // 4. Collection Fortress Rules (All 15 Collections Covered — 5 Interfaces Restored)
+
+    match /ghats/{ghatId} {
+      allow get: if isValidId(ghatId);
+      allow list: if true;
+      allow create: if isValidId(ghatId) && isValidGhat(incoming()) && incoming().updatedAt == request.time && isMainAdmin();
+      allow update: if isValidId(ghatId) && isValidGhat(incoming())
+        && incoming().ghatId == existing().ghatId
+        && incoming().zoneId == existing().zoneId
+        && incoming().updatedAt == request.time
+        && (
+          isMainAdmin()
+          || (
+            isZoneCoordinatorForZone(existing().zoneId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'bookingsSuspended', 'suspensionReason', 'updatedAt', 'updatedBy'
+            ])
+          )
+        );
+      allow delete: if isValidId(ghatId) && isMainAdmin();
+    }
+
+    match /safetyAdvisories/{advisoryId} {
+      allow get: if isValidId(advisoryId);
+      allow list: if true;
+      allow create: if isValidId(advisoryId) && isValidSafetyAdvisory(incoming()) && incoming().updatedAt == request.time && isMainAdmin();
+      allow update: if isValidId(advisoryId) && isValidSafetyAdvisory(incoming())
+        && incoming().advisoryId == existing().advisoryId
+        && incoming().updatedAt == request.time
+        && isMainAdmin();
+      allow delete: if isValidId(advisoryId) && isMainAdmin();
+    }
+
+    match /eventSettings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if false;
+      allow create: if isValidId(settingId) && isValidEventSettings(incoming()) && incoming().updatedAt == request.time && isMainAdmin();
+      allow update: if isValidId(settingId) && isValidEventSettings(incoming()) && incoming().updatedAt == request.time && isMainAdmin();
+      allow delete: if false;
+    }
+
+    match /slotCapacities/{slotKey} {
+      allow get: if isValidId(slotKey);
+      allow list: if true;
+      allow create: if isValidId(slotKey) && isValidSlotCapacity(incoming())
+        && incoming().slotKey == slotKey
+        && incoming().updatedAt == request.time
+        && (
+          canManageGhatSlot(incoming().ghatId)
+          || isPublicAdvanceSlotCreate(slotKey, incoming())
+        );
+      allow update: if isValidId(slotKey) && isValidSlotCapacity(incoming())
+        && incoming().slotKey == existing().slotKey
+        && incoming().ghatId == existing().ghatId
+        && incoming().updatedAt == request.time
+        && (
+          canManageGhatSlot(incoming().ghatId)
+          || isPublicAdvanceSlotIncrement(slotKey, incoming(), existing())
+        );
+      allow delete: if isValidId(slotKey) && isMainAdmin();
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && (
+        isMainAdmin()
+        || isZoneCoordinatorForZone(existing().zoneId)
+        || isHelpDeskForGhat(existing().ghatId)
+      );
+      allow list: if isMainAdmin()
+        || isZoneCoordinatorForZone(resource.data.zoneId)
+        || isHelpDeskForGhat(resource.data.ghatId);
+
+      allow create: if canCreateBookingDoc(bookingId, incoming());
+
+      allow update: if isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().bookingId == existing().bookingId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isMainAdmin()
+          || (
+            existing().status != 'Completed'
+            && existing().status != 'Cancelled'
+            && existing().status != 'No-Show'
+            && (
+              (
+                isZoneCoordinatorForZone(existing().zoneId)
+                && incoming().zoneId == existing().zoneId
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'confirmationState', 'qrToken', 'qrNonce', 'qrUsedAt',
+                  'pilgrimName', 'profileIncomplete', 'age', 'mobilityRequirements',
+                  'emergencyContactName', 'emergencyContactPhone', 'emergencyContactConsent',
+                  'verificationStatus', 'verificationMethod', 'verifiedByUid', 'verifiedByName',
+                  'verifiedAt', 'verificationNotes', 'assistanceEligibilityConfirmed', 'suspiciousFlag',
+                  'statusHistory', 'allocationReason', 'checkinStatus',
+                  'wheelchairStatus', 'wheelchairAssetId',
+                  'assignedVolunteerUid', 'assignedVolunteerName', 'volunteerTaskStatus',
+                  'visitDate', 'session', 'windowIndex', 'arrivalWindow', 'slotKey',
+                  'ghatId', 'ghatName', 'zoneId', 'reportingLocation',
+                  'capacityUnitsReserved', 'capacityReleased', 'updatedAt'
+                ])
+              )
+              || (
+                isHelpDeskForGhat(existing().ghatId)
+                && incoming().ghatId == existing().ghatId
+                && incoming().zoneId == existing().zoneId
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'confirmationState', 'qrToken', 'qrNonce', 'qrUsedAt',
+                  'pilgrimName', 'profileIncomplete', 'age', 'mobilityRequirements',
+                  'emergencyContactName', 'emergencyContactPhone', 'emergencyContactConsent',
+                  'verificationStatus', 'verificationMethod', 'verifiedByUid', 'verifiedByName',
+                  'verifiedAt', 'verificationNotes', 'assistanceEligibilityConfirmed', 'suspiciousFlag',
+                  'statusHistory', 'allocationReason', 'checkinStatus',
+                  'wheelchairStatus', 'wheelchairAssetId', 'visitDate', 'session',
+                  'windowIndex', 'arrivalWindow', 'slotKey', 'ghatId', 'ghatName',
+                  'zoneId', 'reportingLocation',
+                  'capacityUnitsReserved', 'capacityReleased', 'updatedAt'
+                ])
+              )
+              || (
+                isActiveVolunteer()
+                && existing().assignedVolunteerUid == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'volunteerTaskStatus', 'status', 'checkinStatus', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(bookingId) && isMainAdmin();
+    }
+
+    match /volunteerTasks/{taskId} {
+      allow get: if isValidId(taskId) && (
+        isMainAdmin()
+        || isZoneCoordinatorForZone(existing().zoneId)
+        || isHelpDeskForGhat(existing().ghatId)
+        || (isActiveVolunteer() && existing().assignedVolunteerUid == request.auth.uid)
+      );
+      allow list: if isMainAdmin()
+        || isZoneCoordinatorForZone(resource.data.zoneId)
+        || isHelpDeskForGhat(resource.data.ghatId)
+        || (isActiveVolunteer() && resource.data.assignedVolunteerUid == request.auth.uid);
+
+      allow create: if isValidId(taskId)
+        && isValidVolunteerTask(incoming())
+        && incoming().taskId == taskId
+        && incoming().assignedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isMainAdmin() || isZoneCoordinatorForZone(incoming().zoneId));
+
+      allow update: if isValidId(taskId)
+        && isValidVolunteerTask(incoming())
+        && incoming().taskId == existing().taskId
+        && incoming().bookingId == existing().bookingId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isMainAdmin()
+          || (
+            isZoneCoordinatorForZone(existing().zoneId)
+            && incoming().zoneId == existing().zoneId
+          )
+          || (
+            isHelpDeskForGhat(existing().ghatId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'wheelchairStatus', 'wheelchairAssetId', 'updatedAt'
+            ])
+          )
+          || (
+            isActiveVolunteer()
+            && existing().assignedVolunteerUid == request.auth.uid
+            && existing().status != 'Completed'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(taskId) && isMainAdmin();
+    }
+
+    match /offlineStationQuotas/{stationQuotaKey} {
+      allow get: if isValidId(stationQuotaKey) && (
+        isMainAdmin()
+        || isZoneCoordinatorForZone(existing().zoneId)
+        || isHelpDeskForGhat(existing().ghatId)
+      );
+      allow list: if isMainAdmin()
+        || isZoneCoordinatorForZone(resource.data.zoneId)
+        || isHelpDeskForGhat(resource.data.ghatId);
+
+      allow create: if isValidId(stationQuotaKey)
+        && isValidOfflineStationQuota(incoming())
+        && incoming().stationQuotaKey == stationQuotaKey
+        && incoming().syncedCount == 1
+        && incoming().updatedAt == request.time
+        && (
+          isMainAdmin()
+          || isZoneCoordinatorForZone(incoming().zoneId)
+          || isHelpDeskForGhat(incoming().ghatId)
+        );
+
+      allow update: if isValidId(stationQuotaKey)
+        && isValidOfflineStationQuota(incoming())
+        && incoming().stationQuotaKey == existing().stationQuotaKey
+        && incoming().stationId == existing().stationId
+        && incoming().ghatId == existing().ghatId
+        && incoming().zoneId == existing().zoneId
+        && incoming().visitDate == existing().visitDate
+        && incoming().session == existing().session
+        && incoming().quotaLimit == existing().quotaLimit
+        && incoming().syncedCount == existing().syncedCount + 1
+        && incoming().updatedAt == request.time
+        && (
+          isMainAdmin()
+          || isZoneCoordinatorForZone(existing().zoneId)
+          || isHelpDeskForGhat(existing().ghatId)
+        );
+
+      allow delete: if isValidId(stationQuotaKey) && isMainAdmin();
+    }
+
+    match /bookingTrackers/{trackerKey} {
+      allow get: if isValidId(trackerKey);
+      allow list: if false;
+      allow create: if isValidId(trackerKey)
+        && isValidBookingTracker(incoming())
+        && incoming().trackerKey == trackerKey
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId));
+      allow update: if isValidId(trackerKey)
+        && isValidBookingTracker(incoming())
+        && incoming().trackerKey == existing().trackerKey
+        && incoming().bookingId == existing().bookingId
+        && incoming().updatedAt == request.time
+        && (
+          isMainAdmin()
+          || (
+            exists(/databases/$(database)/documents/bookings/$(existing().bookingId))
+            && (
+              isZoneCoordinatorForZone(get(/databases/$(database)/documents/bookings/$(existing().bookingId)).data.zoneId)
+              || isHelpDeskForGhat(get(/databases/$(database)/documents/bookings/$(existing().bookingId)).data.ghatId)
+            )
+          )
+        );
+      allow delete: if isValidId(trackerKey) && isMainAdmin();
+    }
+
+    match /bookingDedupe/{dedupeKey} {
+      allow get: if isValidId(dedupeKey);
+      allow list: if false;
+      allow create: if isValidId(dedupeKey)
+        && isValidBookingDedupe(incoming())
+        && incoming().dedupeKey == dedupeKey
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId));
+      allow update: if false;
+      allow delete: if isValidId(dedupeKey) && (
+        isMainAdmin()
+        || (
+          exists(/databases/$(database)/documents/bookings/$(existing().bookingId))
+          && (
+            isZoneCoordinatorForZone(get(/databases/$(database)/documents/bookings/$(existing().bookingId)).data.zoneId)
+            || isHelpDeskForGhat(get(/databases/$(database)/documents/bookings/$(existing().bookingId)).data.ghatId)
+          )
+        )
+      );
+    }
+
+    match /wheelchairs/{assetId} {
+      allow get: if isValidId(assetId) && (
+        isMainAdmin()
+        || isZoneCoordinatorForZone(existing().zoneId)
+        || isHelpDeskForGhat(existing().ghatId)
+      );
+      allow list: if isMainAdmin()
+        || isZoneCoordinatorForZone(resource.data.zoneId)
+        || isHelpDeskForGhat(resource.data.ghatId);
+      allow create: if isValidId(assetId) && isValidWheelchair(incoming())
+        && incoming().assetId == assetId
+        && incoming().updatedAt == request.time
+        && isMainAdmin();
+      allow update: if isValidId(assetId) && isValidWheelchair(incoming())
+        && incoming().assetId == existing().assetId
+        && incoming().ghatId == existing().ghatId
+        && incoming().zoneId == existing().zoneId
+        && incoming().updatedAt == request.time
+        && (
+          isMainAdmin()
+          || (
+            (isZoneCoordinatorForZone(existing().zoneId) || isHelpDeskForGhat(existing().ghatId))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'currentBookingId', 'lastIssuedAt', 'lastReturnedAt',
+              'responsibleStaffUid', 'responsibleStaffName', 'notes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(assetId) && isMainAdmin();
+    }
+
+    match /incidents/{incidentId} {
+      allow get: if isValidId(incidentId) && (
+        isMainAdmin()
+        || isZoneCoordinatorForZone(existing().zoneId)
+        || (isActiveStaff() && existing().reportedByUid == request.auth.uid)
+      );
+      allow list: if isMainAdmin()
+        || isZoneCoordinatorForZone(resource.data.zoneId)
+        || (isActiveStaff() && resource.data.reportedByUid == request.auth.uid);
+      allow create: if isValidId(incidentId)
+        && isValidIncident(incoming())
+        && incoming().incidentId == incidentId
+        && isActiveStaff()
+        && incoming().reportedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isMainAdmin()
+          || isActiveVolunteer()
+          || isZoneCoordinatorForZone(incoming().zoneId)
+          || isHelpDeskForGhat(incoming().ghatId)
+        );
+      allow update: if isValidId(incidentId)
+        && isValidIncident(incoming())
+        && incoming().incidentId == existing().incidentId
+        && incoming().reportedByUid == existing().reportedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isMainAdmin()
+          || (
+            isZoneCoordinatorForZone(existing().zoneId)
+            && incoming().zoneId == existing().zoneId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'resolutionNotes', 'severity', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(incidentId) && isMainAdmin();
+    }
+
+    match /staffDirectory/{emailKey} {
+      allow get: if isValidId(emailKey) && (
+        isMainAdmin()
+        || (isVerifiedEmail() && emailKey == userDirectoryKey())
+      );
+      allow list: if isMainAdmin();
+      allow create: if isValidId(emailKey)
+        && isValidStaffDirectoryInvite(incoming())
+        && incoming().emailKey == emailKey
+        && incoming().updatedAt == request.time
+        && isMainAdmin();
+      allow update: if isValidId(emailKey)
+        && isValidStaffDirectoryInvite(incoming())
+        && incoming().emailKey == existing().emailKey
+        && incoming().updatedAt == request.time
+        && isMainAdmin();
+      allow delete: if isValidId(emailKey) && isMainAdmin();
+    }
+
+    match /staffUsers/{uid} {
+      allow get: if isValidId(uid) && (
+        isOwner(uid)
+        || isMainAdmin()
+        || isZoneCoordinatorForZone(existing().assignedZoneId)
+      );
+      allow list: if isMainAdmin()
+        || isZoneCoordinatorForZone(resource.data.assignedZoneId);
+      allow create: if isValidId(uid)
+        && isValidStaffUser(incoming())
+        && isVerifiedEmail()
+        && incoming().uid == uid
+        && (
+          isMainAdmin()
+          || (
+            isOwner(uid)
+            && incoming().role == 'unassigned'
+            && incoming().active == false
+            && (!('assignedZoneId' in incoming()) || incoming().assignedZoneId == '')
+            && (!('assignedGhatId' in incoming()) || incoming().assignedGhatId == '')
+          )
+          || (isOwner(uid) && matchesProvisionedDirectoryInvite(incoming()))
+        );
+      allow update: if isValidId(uid)
+        && isValidStaffUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && (
+          (isMainAdmin() && request.auth.uid != uid)
+          || (
+            isBootstrappedAdmin()
+            && isOwner(uid)
+            && incoming().role == 'mainAdmin'
+            && incoming().active == true
+          )
+          || (
+            isZoneCoordinatorForZone(existing().assignedZoneId)
+            && existing().role == 'volunteer'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'availability', 'updatedAt'
+            ])
+          )
+          || (
+            isOwner(uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'availability', 'displayName', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(uid) && isMainAdmin() && request.auth.uid != uid;
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isMainAdmin();
+      allow list: if isMainAdmin();
+      allow create: if isValidId(logId)
+        && isValidAuditLog(incoming())
+        && isActiveStaff()
+        && incoming().logId == logId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Stage 2: Immutable Append-Only Booking Audit Trail (Zero Volunteer Read/Modify Access)
+    match /bookingEvents/{eventId} {
+      allow get: if isValidId(eventId) && (
+        isMainAdmin()
+        || isZoneCoordinatorForZone(existing().zoneId)
+        || isHelpDeskForGhat(existing().ghatId)
+      );
+      allow list: if isMainAdmin()
+        || isZoneCoordinatorForZone(resource.data.zoneId)
+        || isHelpDeskForGhat(resource.data.ghatId);
+      allow create: if isValidId(eventId)
+        && isValidBookingEvent(incoming())
+        && incoming().eventId == eventId
+        && incoming().createdAt == request.time
+        && (
+          (
+            isActiveStaff()
+            && incoming().actorUid == request.auth.uid
+            && (
+              isMainAdmin()
+              || isZoneCoordinatorForZone(incoming().zoneId)
+              || isHelpDeskForGhat(incoming().ghatId)
+              || (isActiveVolunteer() && incoming().actionType in ['VOLUNTEER_TASK_UPDATED', 'VOLUNTEER_AVAILABILITY_CHANGED', 'ASSISTANCE_STARTED', 'ASSISTANCE_COMPLETED', 'INCIDENT_CREATED'])
+            )
+          )
+          || (
+            incoming().actorUid == 'public_pilgrim'
+            && incoming().actorRole == 'public'
+            && incoming().actionType in ['PUBLIC_BOOKING_CREATED', 'IVR_BOOKING_CREATED', 'WAITLISTED']
+            && existsAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+          )
+        );
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /systemMeta/{docId} {
+      allow get: if isValidId(docId) && isMainAdmin();
+      allow list: if false;
+      allow create: if isValidId(docId)
+        && isMainAdmin()
+        && incoming().keys().hasAll(['initialized', 'initializedAt', 'initializedBy'])
+        && incoming().keys().hasOnly(['initialized', 'initializedAt', 'initializedBy'])
+        && incoming().initialized is bool
+        && incoming().initializedBy == request.auth.uid;
+      allow update: if isValidId(docId)
+        && isMainAdmin()
+        && incoming().keys().hasAll(['initialized', 'initializedAt', 'initializedBy'])
+        && incoming().keys().hasOnly(['initialized', 'initializedAt', 'initializedBy'])
+        && incoming().initialized is bool
+        && incoming().initializedBy == request.auth.uid;
+      allow delete: if false;
+    }
+  }
+}
